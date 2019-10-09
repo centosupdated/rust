@@ -9,10 +9,10 @@
 # e.g. 1.10.0 wants rustc: 1.9.0-2016-05-24
 # or nightly wants some beta-YYYY-MM-DD
 # Note that cargo matches the program version here, not its crate version.
-%global bootstrap_rust 1.32.0
-%global bootstrap_cargo 1.32.0
+%global bootstrap_rust 1.33.0
+%global bootstrap_cargo 1.33.0
 %global bootstrap_channel %{bootstrap_rust}
-%global bootstrap_date 2019-01-17
+%global bootstrap_date 2019-02-28
 
 # Only the specified arches will use bootstrap binaries.
 #global bootstrap_arches %%{rust_arches}
@@ -53,8 +53,8 @@
 %endif
 
 Name:           rust
-Version:        1.33.0
-Release:        2%{?dist}
+Version:        1.34.2
+Release:        1%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
 # ^ written as: (rust itself) and (bundled libraries)
@@ -68,18 +68,12 @@ ExclusiveArch:  %{rust_arches}
 %endif
 Source0:        https://static.rust-lang.org/dist/%{rustc_package}.tar.xz
 
-# https://github.com/rust-dev-tools/rls-analysis/pull/160
-Patch1:         0001-Try-to-get-the-target-triple-from-rustc-itself.patch
-
-# https://github.com/rust-lang/rust/pull/57647
-Patch2:         0001-rust-gdb-relax-the-GDB-version-regex.patch
-
 # Revert https://github.com/rust-lang/rust/pull/57840
 # We do have the necessary fix in our LLVM 7.
-Patch3:         rust-pr57840-llvm7-debuginfo-variants.patch
+Patch1:         rust-pr57840-llvm7-debuginfo-variants.patch
 
-# https://github.com/rust-lang/rust/issues/58845
-Patch4:         0001-Backport-deprecation-fixes-from-commit-b7f030e.patch
+# https://github.com/rust-lang/rust/pull/60313
+Patch2:         0001-Limit-internalization-in-LLVM-8-ThinLTO.patch
 
 # Get the Rust triple for any arch.
 %{lua: function rust_triple(arch)
@@ -168,8 +162,7 @@ BuildRequires:  cmake3 >= 3.4.3
 Provides:       bundled(llvm) = 8.0.0~svn
 %else
 BuildRequires:  cmake >= 2.8.11
-%if 0%{?epel} || 0%{?fedora} >= 30
-# TODO: for f30+, we'll be ready for LLVM8 in Rust 1.34
+%if 0%{?epel}
 %global llvm llvm7.0
 %endif
 %if %defined llvm
@@ -278,7 +271,7 @@ Summary:        LLDB pretty printers for Rust
 #BuildArch:      noarch
 
 Requires:       lldb
-Requires:       python3-lldb
+Requires:       python2-lldb
 Requires:       %{name}-debugger-common = %{version}-%{release}
 
 %description lldb
@@ -409,28 +402,19 @@ test -f '%{local_rust_root}/bin/rustc'
 
 %setup -q -n %{rustc_package}
 
-pushd vendor/rls-analysis
-%patch1 -p1
-popd
+%patch1 -p1 -R
 %patch2 -p1
-%patch3 -p1 -R
-%patch4 -p1
 
 %if "%{python}" != "python2"
 sed -i.try-py3 -e '/try python2.7/i try %{python} "$@"' ./configure
 %endif
 
 %if %without bundled_llvm
-rm -rf src/llvm/
+rm -rf src/llvm-project/
 %endif
 
 # We never enable emscripten.
 rm -rf src/llvm-emscripten/
-
-# We never enable other LLVM tools.
-rm -rf src/tools/clang
-rm -rf src/tools/lld
-rm -rf src/tools/lldb
 
 # rename bundled license for packaging
 cp -a vendor/backtrace-sys/src/libbacktrace/LICENSE{,-libbacktrace}
@@ -501,6 +485,7 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
   --enable-extended \
   --enable-vendor \
   --enable-verbose-tests \
+  --set rust.codegen-units-std=1 \
   --release-channel=%{channel}
 
 %{python} ./x.py build
@@ -623,6 +608,7 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 %files gdb
 %{_bindir}/rust-gdb
 %{rustlibdir}/etc/gdb_*.py*
+%exclude %{_bindir}/rust-gdbgui
 
 
 %if %with lldb
@@ -639,7 +625,9 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 %{_docdir}/%{name}/html/*/
 %{_docdir}/%{name}/html/*.html
 %{_docdir}/%{name}/html/*.css
+%{_docdir}/%{name}/html/*.ico
 %{_docdir}/%{name}/html/*.js
+%{_docdir}/%{name}/html/*.png
 %{_docdir}/%{name}/html/*.svg
 %{_docdir}/%{name}/html/*.woff
 %license %{_docdir}/%{name}/html/*.txt
@@ -692,8 +680,24 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 
 %changelog
-* Wed Oct 09 2019 bstinson@centosproject.org - 1.33.0-2
-- Build for intermediate deps in CentOS 8
+* Wed Oct 09 2019 bstinson@centosproject.org - 1.34.2-1
+- Rebuild for intermediate deps in CentOS 8
+
+* Tue May 14 2019 Josh Stone <jistone@redhat.com> - 1.34.2-1
+- Update to 1.34.2 -- fixes CVE-2019-12083.
+
+* Tue Apr 30 2019 Josh Stone <jistone@redhat.com> - 1.34.1-3
+- Set rust.codegen-units-std=1
+
+* Fri Apr 26 2019 Josh Stone <jistone@redhat.com> - 1.34.1-2
+- Remove the ThinLTO workaround.
+
+* Thu Apr 25 2019 Josh Stone <jistone@redhat.com> - 1.34.1-1
+- Update to 1.34.1.
+- Add a ThinLTO fix for rhbz1701339.
+
+* Thu Apr 11 2019 Josh Stone <jistone@redhat.com> - 1.34.0-1
+- Update to 1.34.0.
 
 * Fri Mar 01 2019 Josh Stone <jistone@redhat.com> - 1.33.0-2
 - Fix deprecations for self-rebuild
