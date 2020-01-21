@@ -10,10 +10,10 @@
 # e.g. 1.10.0 wants rustc: 1.9.0-2016-05-24
 # or nightly wants some beta-YYYY-MM-DD
 # Note that cargo matches the program version here, not its crate version.
-%global bootstrap_rust 1.34.0
-%global bootstrap_cargo 1.34.0
-%global bootstrap_channel 1.34.2
-%global bootstrap_date 2019-05-14
+%global bootstrap_rust 1.38.0
+%global bootstrap_cargo 1.38.0
+%global bootstrap_channel 1.38.0
+%global bootstrap_date 2019-09-26
 
 # Only the specified arches will use bootstrap binaries.
 #global bootstrap_arches %%{rust_arches}
@@ -22,7 +22,7 @@
 %bcond_with llvm_static
 
 # We can also choose to just use Rust's bundled LLVM, in case the system LLVM
-# is insufficient.  Rust currently requires LLVM 5.0+.
+# is insufficient.  Rust currently requires LLVM 6.0+.
 %if 0%{?rhel} && 0%{?rhel} <= 6 && !0%{?epel}
 %bcond_without bundled_llvm
 %else
@@ -36,7 +36,7 @@
 %bcond_without bundled_libgit2
 
 %if 0%{?rhel}
-%bcond_without bundled_libssh2
+%bcond_without disabled_libssh2
 %else
 %bcond_with bundled_libssh2
 %endif
@@ -49,7 +49,7 @@
 %endif
 
 Name:           rust
-Version:        1.35.0
+Version:        1.39.0
 Release:        2%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
@@ -68,14 +68,20 @@ Source0:        https://static.rust-lang.org/dist/%{rustc_package}.tar.xz
 # We do have the necessary fix in our LLVM 7.
 Patch1:         rust-pr57840-llvm7-debuginfo-variants.patch
 
-# https://github.com/rust-lang/rust/pull/60313
-Patch2:         0001-Limit-internalization-in-LLVM-8-ThinLTO.patch
+# Reduce the size of rust-std
+# https://github.com/rust-lang/rust/pull/65474
+Patch2:         rust-pr65474-split-rustc-dev.patch
 
-# https://github.com/rust-lang/rust/pull/61085
-Patch3:         rust-pr61085-fix-ICE-with-incorrect-turbofish.patch
+# Fix conflicting libraries of rustc tools
+# https://github.com/rust-lang/rust/commit/73369f32621f6a844a80a8513ae3ded901e4a406
+Patch3:         0001-Hopefully-fix-rustdoc-build.patch
 
-# https://github.com/rust-lang/rust/pull/59974/commits/26e9a81c487f63c734bb7ac1739cdae2da2cb9b1
-Patch4:         0001-bump-bootstrap-fix-compiletest-wrt.-exclude_should_p.patch
+# Fix the bindir used by rustdoc to find rustc
+# https://github.com/rust-lang/rust/pull/66317
+Patch4:         rust-pr66317-bindir-relative.patch
+
+# Disable cargo->libgit2->libssh2, as it's not approved for FIPS (rhbz1732949)
+Patch10:        rustc-1.39.0-disable-libssh2.patch
 
 # Get the Rust triple for any arch.
 %{lua: function rust_triple(arch)
@@ -143,7 +149,7 @@ BuildRequires:  pkgconfig(zlib)
 BuildRequires:  pkgconfig(libgit2) >= 0.27
 %endif
 
-%if %without bundled_libssh2
+%if %{without disabled_libssh2} && %{without bundled_libssh2}
 # needs libssh2_userauth_publickey_frommemory
 BuildRequires:  pkgconfig(libssh2) >= 1.6.0
 %endif
@@ -161,7 +167,7 @@ BuildRequires:  %{python}
 
 %if %with bundled_llvm
 BuildRequires:  cmake3 >= 3.4.3
-Provides:       bundled(llvm) = 8.0.0~svn
+Provides:       bundled(llvm) = 8.0.0
 %else
 BuildRequires:  cmake >= 2.8.11
 %if 0%{?epel}
@@ -270,7 +276,11 @@ programs.
 Summary:        LLDB pretty printers for Rust
 BuildArch:      noarch
 Requires:       lldb
+%if 0%{?fedora} >= 31 || 0%{?rhel} > 7
 Requires:       python3-lldb
+%else
+Requires:       python2-lldb
+%endif
 Requires:       %{name}-debugger-common = %{version}-%{release}
 
 %description lldb
@@ -295,7 +305,7 @@ its standard library.
 %package -n cargo
 Summary:        Rust's package manager and build tool
 %if %with bundled_libgit2
-Provides:       bundled(libgit2) = 0.27
+Provides:       bundled(libgit2) = 0.28.2
 %endif
 %if %with bundled_libssh2
 Provides:       bundled(libssh2) = 1.8.1~dev
@@ -304,6 +314,11 @@ Provides:       bundled(libssh2) = 1.8.1~dev
 BuildRequires:  git
 # Cargo is not much use without Rust
 Requires:       rust
+
+# "cargo vendor" is a builtin command starting with 1.37.  The Obsoletes and
+# Provides are mostly relevant to RHEL, but harmless to have on Fedora/etc. too
+Obsoletes:      cargo-vendor <= 0.1.23
+Provides:       cargo-vendor = %{version}-%{release}
 
 %description -n cargo
 Cargo is a tool that allows Rust projects to declare their various dependencies
@@ -336,7 +351,7 @@ A tool for formatting Rust code according to style guidelines.
 %package -n rls
 Summary:        Rust Language Server for IDE integration
 %if %with bundled_libgit2
-Provides:       bundled(libgit2) = 0.27
+Provides:       bundled(libgit2) = 0.28.2
 %endif
 %if %with bundled_libssh2
 Provides:       bundled(libssh2) = 1.8.1~dev
@@ -406,6 +421,10 @@ test -f '%{local_rust_root}/bin/rustc'
 %patch3 -p1
 %patch4 -p1
 
+%if %with disabled_libssh2
+%patch10 -p1
+%endif
+
 %if "%{python}" != "python2"
 sed -i.try-py3 -e '/try python2.7/i try %{python} "$@"' ./configure
 %endif
@@ -416,6 +435,27 @@ rm -rf src/llvm-project/
 
 # We never enable emscripten.
 rm -rf src/llvm-emscripten/
+
+# Remove other unused vendored libraries
+rm -rf vendor/curl-sys/curl/
+rm -rf vendor/jemalloc-sys/jemalloc/
+rm -rf vendor/libz-sys/src/zlib/
+rm -rf vendor/lzma-sys/xz-*/
+rm -rf vendor/openssl-src/openssl/
+
+%if %without bundled_libgit2
+rm -rf vendor/libgit2-sys/libgit2/
+%endif
+
+%if %without bundled_libssh2
+rm -rf vendor/libssh2-sys/libssh2/
+%endif
+%if %with disabled_libssh2
+rm -rf vendor/libssh2-sys/
+%endif
+
+# This only affects the transient rust-installer, but let it use our dynamic xz-libs
+sed -i.lzma -e '/LZMA_API_STATIC/d' src/bootstrap/tool.rs
 
 # rename bundled license for packaging
 cp -a vendor/backtrace-sys/src/libbacktrace/LICENSE{,-libbacktrace}
@@ -438,6 +478,10 @@ sed -i.ffi -e '$a #[link(name = "ffi")] extern {}' \
 # that file list, cargo won't have anything to complain about.
 find vendor -name .cargo-checksum.json \
   -exec sed -i.uncheck -e 's/"files":{[^}]*}/"files":{ }/' '{}' '+'
+
+# Sometimes Rust sources start with #![...] attributes, and "smart" editors think
+# it's a shebang and make them executable. Then brp-mangle-shebangs gets upset...
+find -name '*.rs' -type f -perm /111 -exec chmod -v -x '{}' '+'
 
 
 %build
@@ -466,12 +510,12 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
 %if (0%{?fedora} && 0%{?fedora} < 27) || (0%{?rhel} && 0%{?rhel} <= 7)
 # Older rpmbuild didn't work with partial debuginfo coverage.
 %global debug_package %{nil}
-%define enable_debuginfo --disable-debuginfo --disable-debuginfo-only-std --disable-debuginfo-tools --disable-debuginfo-lines
+%define enable_debuginfo --debuginfo-level=0
 %else
-%define enable_debuginfo --enable-debuginfo --enable-debuginfo-only-std --disable-debuginfo-tools --disable-debuginfo-lines
+%define enable_debuginfo --debuginfo-level=0 --debuginfo-level-std=2
 %endif
 %else
-%define enable_debuginfo --enable-debuginfo --disable-debuginfo-only-std --enable-debuginfo-tools --disable-debuginfo-lines
+%define enable_debuginfo --debuginfo-level=2
 %endif
 
 # We want the best optimization for std, but it caused problems for rpm-ostree
@@ -484,6 +528,7 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
 %configure --disable-option-checking \
   --libdir=%{common_libdir} \
   --build=%{rust_triple} --host=%{rust_triple} --target=%{rust_triple} \
+  --python=%{python} \
   --local-rust-root=%{local_rust_root} \
   %{!?with_bundled_llvm: --llvm-root=%{llvm_root} \
     %{!?llvm_has_filecheck: --disable-codegen-tests} \
@@ -523,9 +568,11 @@ find %{buildroot}%{_libdir} -maxdepth 1 -type f -name '*.so' \
 (cd "%{buildroot}%{rustlibdir}/%{rust_triple}/lib" &&
  find ../../../../%{_lib} -maxdepth 1 -name '*.so' |
  while read lib; do
-   # make sure they're actually identical!
-   cmp "$lib" "${lib##*/}"
-   ln -v -f -s -t . "$lib"
+   if [ -f "${lib##*/}" ]; then
+     # make sure they're actually identical!
+     cmp "$lib" "${lib##*/}"
+     ln -v -f -s -t . "$lib"
+   fi
  done)
 
 # Remove installer artifacts (manifests, uninstall scripts, etc.)
@@ -639,6 +686,7 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 %{_docdir}/%{name}/html/*.svg
 %{_docdir}/%{name}/html/*.woff
 %license %{_docdir}/%{name}/html/*.txt
+%license %{_docdir}/%{name}/html/*.md
 
 
 %files -n cargo
@@ -688,6 +736,22 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 
 %changelog
+* Tue Nov 12 2019 Josh Stone <jistone@redhat.com> - 1.39.0-2
+- Fix a couple build and test issues with rustdoc.
+
+* Thu Nov 07 2019 Josh Stone <jistone@redhat.com> - 1.39.0-1
+- Update to 1.39.0.
+
+* Thu Sep 26 2019 Josh Stone <jistone@redhat.com> - 1.38.0-1
+- Update to 1.38.0.
+
+* Thu Aug 15 2019 Josh Stone <jistone@redhat.com> - 1.37.0-1
+- Update to 1.37.0.
+- Disable libssh2 (git+ssh support).
+
+* Thu Jul 04 2019 Josh Stone <jistone@redhat.com> - 1.36.0-1
+- Update to 1.36.0.
+
 * Wed May 29 2019 Josh Stone <jistone@redhat.com> - 1.35.0-2
 - Fix compiletest for rebuild testing.
 
