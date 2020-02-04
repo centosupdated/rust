@@ -1,7 +1,7 @@
 # Only x86_64 and i686 are Tier 1 platforms at this time.
 # https://forge.rust-lang.org/platform-support.html
 #global rust_arches x86_64 i686 armv7hl aarch64 ppc64 ppc64le s390x
-%global rust_arches x86_64 i686 armv7hl aarch64 ppc64le
+%global rust_arches x86_64 i686 aarch64 ppc64le s390x
 
 # The channel can be stable, beta, or nightly
 %{!?channel: %global channel stable}
@@ -10,13 +10,13 @@
 # e.g. 1.10.0 wants rustc: 1.9.0-2016-05-24
 # or nightly wants some beta-YYYY-MM-DD
 # Note that cargo matches the program version here, not its crate version.
-%global bootstrap_rust 1.36.0
-%global bootstrap_cargo 1.36.0
-%global bootstrap_channel 1.36.0
-%global bootstrap_date 2019-07-04
+%global bootstrap_rust 1.38.0
+%global bootstrap_cargo 1.38.0
+%global bootstrap_channel 1.38.0
+%global bootstrap_date 2019-09-26
 
 # Only the specified arches will use bootstrap binaries.
-%global bootstrap_arches %%{rust_arches}
+#global bootstrap_arches %%{rust_arches}
 
 # Using llvm-static may be helpful as an opt-in, e.g. to aid LLVM rebases.
 %bcond_with llvm_static
@@ -49,8 +49,8 @@
 %endif
 
 Name:           rust
-Version:        1.37.0
-Release:        1%{?dist}
+Version:        1.39.0
+Release:        2%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
 # ^ written as: (rust itself) and (bundled libraries)
@@ -68,8 +68,20 @@ Source0:        https://static.rust-lang.org/dist/%{rustc_package}.tar.xz
 # We do have the necessary fix in our LLVM 7.
 Patch1:         rust-pr57840-llvm7-debuginfo-variants.patch
 
+# Reduce the size of rust-std
+# https://github.com/rust-lang/rust/pull/65474
+Patch2:         rust-pr65474-split-rustc-dev.patch
+
+# Fix conflicting libraries of rustc tools
+# https://github.com/rust-lang/rust/commit/73369f32621f6a844a80a8513ae3ded901e4a406
+Patch3:         0001-Hopefully-fix-rustdoc-build.patch
+
+# Fix the bindir used by rustdoc to find rustc
+# https://github.com/rust-lang/rust/pull/66317
+Patch4:         rust-pr66317-bindir-relative.patch
+
 # Disable cargo->libgit2->libssh2, as it's not approved for FIPS (rhbz1732949)
-Patch10:        rustc-1.37.0-disable-libssh2.patch
+Patch10:        rustc-1.39.0-disable-libssh2.patch
 
 # Get the Rust triple for any arch.
 %{lua: function rust_triple(arch)
@@ -405,6 +417,9 @@ test -f '%{local_rust_root}/bin/rustc'
 %setup -q -n %{rustc_package}
 
 %patch1 -p1 -R
+%patch2 -p1
+%patch3 -p1
+%patch4 -p1
 
 %if %with disabled_libssh2
 %patch10 -p1
@@ -463,6 +478,10 @@ sed -i.ffi -e '$a #[link(name = "ffi")] extern {}' \
 # that file list, cargo won't have anything to complain about.
 find vendor -name .cargo-checksum.json \
   -exec sed -i.uncheck -e 's/"files":{[^}]*}/"files":{ }/' '{}' '+'
+
+# Sometimes Rust sources start with #![...] attributes, and "smart" editors think
+# it's a shebang and make them executable. Then brp-mangle-shebangs gets upset...
+find -name '*.rs' -type f -perm /111 -exec chmod -v -x '{}' '+'
 
 
 %build
@@ -549,9 +568,11 @@ find %{buildroot}%{_libdir} -maxdepth 1 -type f -name '*.so' \
 (cd "%{buildroot}%{rustlibdir}/%{rust_triple}/lib" &&
  find ../../../../%{_lib} -maxdepth 1 -name '*.so' |
  while read lib; do
-   # make sure they're actually identical!
-   cmp "$lib" "${lib##*/}"
-   ln -v -f -s -t . "$lib"
+   if [ -f "${lib##*/}" ]; then
+     # make sure they're actually identical!
+     cmp "$lib" "${lib##*/}"
+     ln -v -f -s -t . "$lib"
+   fi
  done)
 
 # Remove installer artifacts (manifests, uninstall scripts, etc.)
@@ -715,6 +736,15 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 
 %changelog
+* Tue Nov 12 2019 Josh Stone <jistone@redhat.com> - 1.39.0-2
+- Fix a couple build and test issues with rustdoc.
+
+* Thu Nov 07 2019 Josh Stone <jistone@redhat.com> - 1.39.0-1
+- Update to 1.39.0.
+
+* Thu Sep 26 2019 Josh Stone <jistone@redhat.com> - 1.38.0-1
+- Update to 1.38.0.
+
 * Thu Aug 15 2019 Josh Stone <jistone@redhat.com> - 1.37.0-1
 - Update to 1.37.0.
 - Disable libssh2 (git+ssh support).
