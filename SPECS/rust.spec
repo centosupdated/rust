@@ -16,7 +16,7 @@
 %global bootstrap_date 2019-09-26
 
 # Only the specified arches will use bootstrap binaries.
-#global bootstrap_arches %%{rust_arches}
+global bootstrap_arches %%{rust_arches}
 
 # Using llvm-static may be helpful as an opt-in, e.g. to aid LLVM rebases.
 %bcond_with llvm_static
@@ -50,7 +50,7 @@
 
 Name:           rust
 Version:        1.39.0
-Release:        2%{?dist}
+Release:        2%{?dist}.0.1
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
 # ^ written as: (rust itself) and (bundled libraries)
