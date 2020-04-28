@@ -1,7 +1,7 @@
 # Only x86_64 and i686 are Tier 1 platforms at this time.
 # https://forge.rust-lang.org/platform-support.html
 #global rust_arches x86_64 i686 armv7hl aarch64 ppc64 ppc64le s390x
-%global rust_arches x86_64 i686 aarch64 ppc64le s390x armv7hl
+%global rust_arches x86_64 i686 aarch64 ppc64le s390x
 
 # The channel can be stable, beta, or nightly
 %{!?channel: %global channel stable}
@@ -10,19 +10,19 @@
 # e.g. 1.10.0 wants rustc: 1.9.0-2016-05-24
 # or nightly wants some beta-YYYY-MM-DD
 # Note that cargo matches the program version here, not its crate version.
-%global bootstrap_rust 1.38.0
-%global bootstrap_cargo 1.38.0
-%global bootstrap_channel 1.38.0
-%global bootstrap_date 2019-09-26
+%global bootstrap_rust 1.40.0
+%global bootstrap_cargo 1.40.0
+%global bootstrap_channel 1.40.0
+%global bootstrap_date 2019-12-19
 
 # Only the specified arches will use bootstrap binaries.
-%global bootstrap_arches %%{rust_arches}
+#global bootstrap_arches %%{rust_arches}
 
 # Using llvm-static may be helpful as an opt-in, e.g. to aid LLVM rebases.
 %bcond_with llvm_static
 
 # We can also choose to just use Rust's bundled LLVM, in case the system LLVM
-# is insufficient.  Rust currently requires LLVM 6.0+.
+# is insufficient.  Rust currently requires LLVM 7.0+.
 %if 0%{?rhel} && 0%{?rhel} <= 6 && !0%{?epel}
 %bcond_without bundled_llvm
 %else
@@ -49,8 +49,8 @@
 %endif
 
 Name:           rust
-Version:        1.39.0
-Release:        2%{?dist}
+Version:        1.41.1
+Release:        1%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
 # ^ written as: (rust itself) and (bundled libraries)
@@ -68,17 +68,15 @@ Source0:        https://static.rust-lang.org/dist/%{rustc_package}.tar.xz
 # We do have the necessary fix in our LLVM 7.
 Patch1:         rust-pr57840-llvm7-debuginfo-variants.patch
 
-# Reduce the size of rust-std
-# https://github.com/rust-lang/rust/pull/65474
-Patch2:         rust-pr65474-split-rustc-dev.patch
+# Fix compiletest with newer (local-rebuild) libtest
+# https://github.com/rust-lang/rust/commit/241d2e765dc7401e642812e43b75dbc3950f2c98
+Patch2:         0001-Fix-compiletest-fallout-from-stage0-bump.patch
+# https://github.com/rust-lang/rust/pull/68019
+Patch3:         rust-pr68019-in-tree-compiletest.patch
 
-# Fix conflicting libraries of rustc tools
-# https://github.com/rust-lang/rust/commit/73369f32621f6a844a80a8513ae3ded901e4a406
-Patch3:         0001-Hopefully-fix-rustdoc-build.patch
-
-# Fix the bindir used by rustdoc to find rustc
-# https://github.com/rust-lang/rust/pull/66317
-Patch4:         rust-pr66317-bindir-relative.patch
+# Fix ARM unwinding for foreign-exceptions
+# https://github.com/rust-lang/rust/pull/67779
+Patch4:         0001-Update-the-barrier-cache-during-ARM-EHABI-unwinding.patch
 
 # Disable cargo->libgit2->libssh2, as it's not approved for FIPS (rhbz1732949)
 Patch10:        rustc-1.39.0-disable-libssh2.patch
@@ -167,11 +165,14 @@ BuildRequires:  %{python}
 
 %if %with bundled_llvm
 BuildRequires:  cmake3 >= 3.4.3
-Provides:       bundled(llvm) = 8.0.0
+Provides:       bundled(llvm) = 9.0.0
 %else
 BuildRequires:  cmake >= 2.8.11
 %if 0%{?epel}
 %global llvm llvm7.0
+%endif
+%if 0%{?fedora} >= 32
+%global llvm llvm9.0
 %endif
 %if %defined llvm
 %global llvm_root %{_libdir}/%{llvm}
@@ -179,7 +180,7 @@ BuildRequires:  cmake >= 2.8.11
 %global llvm llvm
 %global llvm_root %{_prefix}
 %endif
-BuildRequires:  %{llvm}-devel >= 6.0
+BuildRequires:  %{llvm}-devel >= 7.0
 %if %with llvm_static
 BuildRequires:  %{llvm}-static
 BuildRequires:  libffi-devel
@@ -233,6 +234,10 @@ Requires:       /usr/bin/cc
 %if %{without bundled_llvm}
 %if "%{llvm_root}" == "%{_prefix}" || 0%{?scl:1}
 %global llvm_has_filecheck 1
+%endif
+%if "%{llvm_root}" != "%{_prefix}"
+# https://github.com/rust-lang/rust/issues/68714
+%global library_path $(%{llvm_root}/bin/llvm-config --libdir)
 %endif
 %endif
 
@@ -433,9 +438,6 @@ sed -i.try-py3 -e '/try python2.7/i try %{python} "$@"' ./configure
 rm -rf src/llvm-project/
 %endif
 
-# We never enable emscripten.
-rm -rf src/llvm-emscripten/
-
 # Remove other unused vendored libraries
 rm -rf vendor/curl-sys/curl/
 rm -rf vendor/jemalloc-sys/jemalloc/
@@ -497,6 +499,7 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
 %endif
 
 %{?cmake_path:export PATH=%{cmake_path}:$PATH}
+%{?library_path:export LIBRARY_PATH="%{library_path}"}
 %{?rustflags:export RUSTFLAGS="%{rustflags}"}
 
 # We're going to override --libdir when configuring to get rustlib into a
@@ -547,6 +550,7 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
 
 %install
 %{?cmake_path:export PATH=%{cmake_path}:$PATH}
+%{?library_path:export LIBRARY_PATH="%{library_path}"}
 %{?rustflags:export RUSTFLAGS="%{rustflags}"}
 
 DESTDIR=%{buildroot} %{python} ./x.py install
@@ -617,6 +621,7 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 %check
 %{?cmake_path:export PATH=%{cmake_path}:$PATH}
+%{?library_path:export LIBRARY_PATH="%{library_path}"}
 %{?rustflags:export RUSTFLAGS="%{rustflags}"}
 
 # The results are not stable on koji, so mask errors and just log it.
@@ -643,7 +648,6 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 %dir %{rustlibdir}/%{rust_triple}
 %dir %{rustlibdir}/%{rust_triple}/lib
 %{rustlibdir}/%{rust_triple}/lib/*.so
-%{rustlibdir}/%{rust_triple}/codegen-backends/
 %exclude %{_bindir}/*miri
 
 
@@ -736,6 +740,18 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 
 %changelog
+* Thu Feb 27 2020 Josh Stone <jistone@redhat.com> - 1.41.1-1
+- Update to 1.41.1.
+
+* Thu Jan 30 2020 Josh Stone <jistone@redhat.com> - 1.41.0-1
+- Update to 1.41.0.
+
+* Thu Jan 16 2020 Josh Stone <jistone@redhat.com> - 1.40.0-1
+- Update to 1.40.0.
+- Fix compiletest with newer (local-rebuild) libtest
+- Build compiletest with in-tree libtest
+- Fix ARM EHABI unwinding
+
 * Tue Nov 12 2019 Josh Stone <jistone@redhat.com> - 1.39.0-2
 - Fix a couple build and test issues with rustdoc.
 
