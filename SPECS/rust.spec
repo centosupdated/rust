@@ -1,7 +1,7 @@
 # Only x86_64 and i686 are Tier 1 platforms at this time.
 # https://forge.rust-lang.org/platform-support.html
 #global rust_arches x86_64 i686 armv7hl aarch64 ppc64 ppc64le s390x
-%global rust_arches x86_64 i686 aarch64 ppc64le s390x armv7hl
+%global rust_arches x86_64 i686 aarch64 ppc64le s390x
 
 # The channel can be stable, beta, or nightly
 %{!?channel: %global channel stable}
@@ -10,13 +10,13 @@
 # e.g. 1.10.0 wants rustc: 1.9.0-2016-05-24
 # or nightly wants some beta-YYYY-MM-DD
 # Note that cargo matches the program version here, not its crate version.
-%global bootstrap_rust 1.38.0
-%global bootstrap_cargo 1.38.0
-%global bootstrap_channel 1.38.0
-%global bootstrap_date 2019-09-26
+%global bootstrap_rust 1.39.0
+%global bootstrap_cargo 1.39.0
+%global bootstrap_channel 1.39.0
+%global bootstrap_date 2019-11-07
 
 # Only the specified arches will use bootstrap binaries.
-%global bootstrap_arches %%{rust_arches}
+#global bootstrap_arches %%{rust_arches}
 
 # Using llvm-static may be helpful as an opt-in, e.g. to aid LLVM rebases.
 %bcond_with llvm_static
@@ -49,8 +49,8 @@
 %endif
 
 Name:           rust
-Version:        1.39.0
-Release:        2%{?dist}.0.1
+Version:        1.40.0
+Release:        1%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
 # ^ written as: (rust itself) and (bundled libraries)
@@ -68,17 +68,19 @@ Source0:        https://static.rust-lang.org/dist/%{rustc_package}.tar.xz
 # We do have the necessary fix in our LLVM 7.
 Patch1:         rust-pr57840-llvm7-debuginfo-variants.patch
 
-# Reduce the size of rust-std
-# https://github.com/rust-lang/rust/pull/65474
-Patch2:         rust-pr65474-split-rustc-dev.patch
-
-# Fix conflicting libraries of rustc tools
-# https://github.com/rust-lang/rust/commit/73369f32621f6a844a80a8513ae3ded901e4a406
-Patch3:         0001-Hopefully-fix-rustdoc-build.patch
-
 # Fix the bindir used by rustdoc to find rustc
 # https://github.com/rust-lang/rust/pull/66317
-Patch4:         rust-pr66317-bindir-relative.patch
+Patch2:         rust-pr66317-bindir-relative.patch
+
+# Fix compiletest with newer (local-rebuild) libtest
+# https://github.com/rust-lang/rust/pull/66156/commits/f6832adadb84364ce0c81fa02910b3706f441abc
+Patch3:         0001-Compiletest-bump-to-stage0-bootstrap-libtest.patch
+# https://github.com/rust-lang/rust/pull/68019
+Patch4:         rust-pr68019-in-tree-compiletest.patch
+
+# Fix ARM unwinding for foreign-exceptions
+# https://github.com/rust-lang/rust/pull/67779
+Patch5:         0001-Update-the-barrier-cache-during-ARM-EHABI-unwinding.patch
 
 # Disable cargo->libgit2->libssh2, as it's not approved for FIPS (rhbz1732949)
 Patch10:        rustc-1.39.0-disable-libssh2.patch
@@ -420,6 +422,7 @@ test -f '%{local_rust_root}/bin/rustc'
 %patch2 -p1
 %patch3 -p1
 %patch4 -p1
+%patch5 -p1
 
 %if %with disabled_libssh2
 %patch10 -p1
@@ -432,9 +435,6 @@ sed -i.try-py3 -e '/try python2.7/i try %{python} "$@"' ./configure
 %if %without bundled_llvm
 rm -rf src/llvm-project/
 %endif
-
-# We never enable emscripten.
-rm -rf src/llvm-emscripten/
 
 # Remove other unused vendored libraries
 rm -rf vendor/curl-sys/curl/
@@ -736,6 +736,12 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 
 %changelog
+* Thu Jan 16 2020 Josh Stone <jistone@redhat.com> - 1.40.0-1
+- Update to 1.40.0.
+- Fix compiletest with newer (local-rebuild) libtest
+- Build compiletest with in-tree libtest
+- Fix ARM EHABI unwinding
+
 * Tue Nov 12 2019 Josh Stone <jistone@redhat.com> - 1.39.0-2
 - Fix a couple build and test issues with rustdoc.
 
