@@ -1,6 +1,6 @@
---- rustc-1.39.0-src/Cargo.lock.orig	2019-11-04 07:45:21.000000000 -0800
-+++ rustc-1.39.0-src/Cargo.lock	2019-11-08 13:25:37.743377197 -0800
-@@ -1697,7 +1697,6 @@
+--- rustc-1.42.0-src/Cargo.lock.orig	2020-03-09 15:11:17.000000000 -0700
++++ rustc-1.42.0-src/Cargo.lock	2020-04-02 16:39:22.268896227 -0700
+@@ -1796,7 +1796,6 @@
  dependencies = [
   "cc",
   "libc",
@@ -8,14 +8,14 @@
   "libz-sys",
   "openssl-sys",
   "pkg-config",
-@@ -1714,20 +1713,6 @@
+@@ -1813,20 +1812,6 @@
  ]
  
  [[package]]
 -name = "libssh2-sys"
--version = "0.2.11"
+-version = "0.2.14"
 -source = "registry+https://github.com/rust-lang/crates.io-index"
--checksum = "126a1f4078368b163bfdee65fbab072af08a1b374a5551b21e87ade27b1fbf9d"
+-checksum = "36aa6e813339d3a063292b77091dfbbb6152ff9006a459895fa5bebed7d34f10"
 -dependencies = [
 - "cc",
 - "libc",
@@ -29,8 +29,8 @@
  name = "libz-sys"
  version = "1.0.25"
  source = "registry+https://github.com/rust-lang/crates.io-index"
---- rustc-1.39.0-src/vendor/git2/Cargo.toml.orig	2019-11-04 09:34:41.000000000 -0800
-+++ rustc-1.39.0-src/vendor/git2/Cargo.toml	2019-11-08 13:25:13.174904479 -0800
+--- rustc-1.42.0-src/vendor/git2/Cargo.toml.orig	2020-03-09 17:00:19.000000000 -0700
++++ rustc-1.42.0-src/vendor/git2/Cargo.toml	2020-04-02 16:38:46.163664007 -0700
 @@ -55,7 +55,7 @@
  version = "0.1.39"
  

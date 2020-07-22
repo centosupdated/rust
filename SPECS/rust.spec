@@ -10,10 +10,10 @@
 # e.g. 1.10.0 wants rustc: 1.9.0-2016-05-24
 # or nightly wants some beta-YYYY-MM-DD
 # Note that cargo matches the program version here, not its crate version.
-%global bootstrap_rust 1.40.0
-%global bootstrap_cargo 1.40.0
-%global bootstrap_channel 1.40.0
-%global bootstrap_date 2019-12-19
+%global bootstrap_rust 1.42.0
+%global bootstrap_cargo 1.42.0
+%global bootstrap_channel 1.42.0
+%global bootstrap_date 2020-03-12
 
 # Only the specified arches will use bootstrap binaries.
 #global bootstrap_arches %%{rust_arches}
@@ -49,7 +49,7 @@
 %endif
 
 Name:           rust
-Version:        1.41.1
+Version:        1.43.1
 Release:        1%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
@@ -68,18 +68,21 @@ Source0:        https://static.rust-lang.org/dist/%{rustc_package}.tar.xz
 # We do have the necessary fix in our LLVM 7.
 Patch1:         rust-pr57840-llvm7-debuginfo-variants.patch
 
-# Fix compiletest with newer (local-rebuild) libtest
-# https://github.com/rust-lang/rust/commit/241d2e765dc7401e642812e43b75dbc3950f2c98
-Patch2:         0001-Fix-compiletest-fallout-from-stage0-bump.patch
-# https://github.com/rust-lang/rust/pull/68019
-Patch3:         rust-pr68019-in-tree-compiletest.patch
+# Ensure LLVM is in the link path for rustc tools and "fulldeps" tests
+# https://github.com/rust-lang/rust/pull/70123
+# https://github.com/rust-lang/rust/pull/70591
+Patch2:         rust-pr70123-ensure-llvm-is-in-the-link-path.patch
+Patch3:         rust-pr70591-ensure-llvm-is-in-the-link-path.patch
 
-# Fix ARM unwinding for foreign-exceptions
-# https://github.com/rust-lang/rust/pull/67779
-Patch4:         0001-Update-the-barrier-cache-during-ARM-EHABI-unwinding.patch
+# Prepare for LLVM 10 upgrade
+# https://github.com/rust-lang/rust/pull/70163
+Patch4:         rust-pr70163-prepare-for-llvm-10-upgrade.patch
+
+# https://github.com/rust-lang/rust/pull/71782
+Patch5:         rust-pr71782-Use-a-non-existent-test-path.patch
 
 # Disable cargo->libgit2->libssh2, as it's not approved for FIPS (rhbz1732949)
-Patch10:        rustc-1.39.0-disable-libssh2.patch
+Patch10:        rustc-1.42.0-disable-libssh2.patch
 
 # Get the Rust triple for any arch.
 %{lua: function rust_triple(arch)
@@ -171,9 +174,6 @@ BuildRequires:  cmake >= 2.8.11
 %if 0%{?epel}
 %global llvm llvm7.0
 %endif
-%if 0%{?fedora} >= 32
-%global llvm llvm9.0
-%endif
 %if %defined llvm
 %global llvm_root %{_libdir}/%{llvm}
 %else
@@ -195,7 +195,6 @@ BuildRequires:  gdb
 
 # TODO: work on unbundling these!
 Provides:       bundled(libbacktrace) = 8.1.0
-Provides:       bundled(miniz) = 2.0.7
 
 # Virtual provides for folks who attempt "dnf install rustc"
 Provides:       rustc = %{version}-%{release}
@@ -234,10 +233,6 @@ Requires:       /usr/bin/cc
 %if %{without bundled_llvm}
 %if "%{llvm_root}" == "%{_prefix}" || 0%{?scl:1}
 %global llvm_has_filecheck 1
-%endif
-%if "%{llvm_root}" != "%{_prefix}"
-# https://github.com/rust-lang/rust/issues/68714
-%global library_path $(%{llvm_root}/bin/llvm-config --libdir)
 %endif
 %endif
 
@@ -310,10 +305,10 @@ its standard library.
 %package -n cargo
 Summary:        Rust's package manager and build tool
 %if %with bundled_libgit2
-Provides:       bundled(libgit2) = 0.28.2
+Provides:       bundled(libgit2) = 0.99.0
 %endif
 %if %with bundled_libssh2
-Provides:       bundled(libssh2) = 1.8.1~dev
+Provides:       bundled(libssh2) = 1.9.0~dev
 %endif
 # For tests:
 BuildRequires:  git
@@ -356,10 +351,10 @@ A tool for formatting Rust code according to style guidelines.
 %package -n rls
 Summary:        Rust Language Server for IDE integration
 %if %with bundled_libgit2
-Provides:       bundled(libgit2) = 0.28.2
+Provides:       bundled(libgit2) = 0.99.0
 %endif
 %if %with bundled_libssh2
-Provides:       bundled(libssh2) = 1.8.1~dev
+Provides:       bundled(libssh2) = 1.9.0~dev
 %endif
 Requires:       rust-analysis
 # /usr/bin/rls is dynamically linked against internal rustc libs
@@ -425,6 +420,7 @@ test -f '%{local_rust_root}/bin/rustc'
 %patch2 -p1
 %patch3 -p1
 %patch4 -p1
+%patch5 -p1
 
 %if %with disabled_libssh2
 %patch10 -p1
@@ -499,7 +495,6 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
 %endif
 
 %{?cmake_path:export PATH=%{cmake_path}:$PATH}
-%{?library_path:export LIBRARY_PATH="%{library_path}"}
 %{?rustflags:export RUSTFLAGS="%{rustflags}"}
 
 # We're going to override --libdir when configuring to get rustlib into a
@@ -550,7 +545,6 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
 
 %install
 %{?cmake_path:export PATH=%{cmake_path}:$PATH}
-%{?library_path:export LIBRARY_PATH="%{library_path}"}
 %{?rustflags:export RUSTFLAGS="%{rustflags}"}
 
 DESTDIR=%{buildroot} %{python} ./x.py install
@@ -621,7 +615,6 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 %check
 %{?cmake_path:export PATH=%{cmake_path}:$PATH}
-%{?library_path:export LIBRARY_PATH="%{library_path}"}
 %{?rustflags:export RUSTFLAGS="%{rustflags}"}
 
 # The results are not stable on koji, so mask errors and just log it.
@@ -740,6 +733,15 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 
 %changelog
+* Thu May 07 2020 Josh Stone <jistone@redhat.com> - 1.43.1-1
+- Update to 1.43.1.
+
+* Thu Apr 23 2020 Josh Stone <jistone@redhat.com> - 1.43.0-1
+- Update to 1.43.0.
+
+* Thu Mar 12 2020 Josh Stone <jistone@redhat.com> - 1.42.0-1
+- Update to 1.42.0.
+
 * Thu Feb 27 2020 Josh Stone <jistone@redhat.com> - 1.41.1-1
 - Update to 1.41.1.
 
