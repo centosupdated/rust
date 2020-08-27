@@ -49,7 +49,7 @@
 %endif
 
 Name:           rust
-Version:        1.45.0
+Version:        1.45.2
 Release:        1%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
@@ -63,6 +63,9 @@ ExclusiveArch:  %{rust_arches}
 %global rustc_package rustc-%{channel}-src
 %endif
 Source0:        https://static.rust-lang.org/dist/%{rustc_package}.tar.xz
+
+# https://github.com/rust-lang/cargo/pull/8598
+Patch1:         0001-Fix-jobserver_exists-test-on-single-cpu-systems.patch
 
 # Disable cargo->libgit2->libssh2, as it's not approved for FIPS (rhbz1732949)
 Patch10:        rustc-1.42.0-disable-libssh2.patch
@@ -399,6 +402,8 @@ test -f '%{local_rust_root}/bin/rustc'
 
 %setup -q -n %{rustc_package}
 
+%patch1 -p1 -d src/tools/cargo
+
 %if %with disabled_libssh2
 %patch10 -p1
 %endif
@@ -723,6 +728,9 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 
 %changelog
+* Tue Aug 04 2020 Josh Stone <jistone@redhat.com> - 1.45.2-1
+- Update to 1.45.2.
+
 * Thu Jul 16 2020 Josh Stone <jistone@redhat.com> - 1.45.0-1
 - Update to 1.45.0.
 
