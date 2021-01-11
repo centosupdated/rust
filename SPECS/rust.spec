@@ -10,10 +10,10 @@
 # e.g. 1.10.0 wants rustc: 1.9.0-2016-05-24
 # or nightly wants some beta-YYYY-MM-DD
 # Note that cargo matches the program version here, not its crate version.
-%global bootstrap_rust 1.43.1
-%global bootstrap_cargo 1.43.1
-%global bootstrap_channel 1.43.1
-%global bootstrap_date 2020-05-07
+%global bootstrap_rust 1.45.2
+%global bootstrap_cargo 1.45.2
+%global bootstrap_channel 1.45.2
+%global bootstrap_date 2020-08-03
 
 # Only the specified arches will use bootstrap binaries.
 #global bootstrap_arches %%{rust_arches}
@@ -22,34 +22,38 @@
 %bcond_with llvm_static
 
 # We can also choose to just use Rust's bundled LLVM, in case the system LLVM
-# is insufficient.  Rust currently requires LLVM 7.0+.
-%if 0%{?rhel} && 0%{?rhel} <= 6 && !0%{?epel}
-%bcond_without bundled_llvm
-%else
+# is insufficient.  Rust currently requires LLVM 8.0+.
 %bcond_with bundled_llvm
+
+# Requires stable libgit2 1.0
+%if 0%{?fedora} >= 32
+%bcond_with bundled_libgit2
+%else
+%bcond_without bundled_libgit2
 %endif
 
-# libgit2-sys expects to use its bundled library, which is sometimes just a
-# snapshot of libgit2's master branch.  This can mean the FFI declarations
-# won't match our released libgit2.so, e.g. having changed struct fields.
-# So, tread carefully if you toggle this...
-%bcond_without bundled_libgit2
-
 %if 0%{?rhel}
+# Disable cargo->libgit2->libssh2 on RHEL, as it's not approved for FIPS (rhbz1732949)
 %bcond_without disabled_libssh2
 %else
-%bcond_with bundled_libssh2
+%bcond_with disabled_libssh2
+%endif
+
+%if 0%{?rhel} && 0%{?rhel} < 8
+%bcond_with curl_http2
+%else
+%bcond_without curl_http2
 %endif
 
 # LLDB isn't available everywhere...
-%if !0%{?rhel} || 0%{?rhel} > 7
-%bcond_without lldb
-%else
+%if 0%{?rhel} && 0%{?rhel} < 8
 %bcond_with lldb
+%else
+%bcond_without lldb
 %endif
 
 Name:           rust
-Version:        1.44.1
+Version:        1.46.0
 Release:        1%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
@@ -64,11 +68,24 @@ ExclusiveArch:  %{rust_arches}
 %endif
 Source0:        https://static.rust-lang.org/dist/%{rustc_package}.tar.xz
 
-# https://github.com/rust-lang/rust/pull/71782
-Patch1:         rust-pr71782-Use-a-non-existent-test-path.patch
+# https://github.com/rust-lang/cargo/pull/8598
+Patch1:         0001-Fix-jobserver_exists-test-on-single-cpu-systems.patch
+# https://github.com/rust-lang/cargo/pull/8657 (backported)
+Patch2:         0002-Fix-LTO-with-doctests.patch
 
-# Disable cargo->libgit2->libssh2, as it's not approved for FIPS (rhbz1732949)
-Patch10:        rustc-1.42.0-disable-libssh2.patch
+### RHEL-specific patches below ###
+
+# Disable cargo->libgit2->libssh2 on RHEL, as it's not approved for FIPS (rhbz1732949)
+Patch100:       rustc-1.42.0-disable-libssh2.patch
+
+# libcurl on RHEL7 doesn't have http2, but since cargo requests it, curl-sys
+# will try to build it statically -- instead we turn off the feature.
+Patch101:       rustc-1.45.0-disable-http2.patch
+
+# kernel rh1410097 causes too-small stacks for PIE.
+# (affects RHEL6 kernels when building for RHEL7)
+Patch102:       rustc-1.45.0-no-default-pie.patch
+
 
 # Get the Rust triple for any arch.
 %{lua: function rust_triple(arch)
@@ -80,6 +97,8 @@ Patch10:        rustc-1.42.0-disable-libssh2.patch
     arch = "powerpc64"
   elseif arch == "ppc64le" then
     arch = "powerpc64le"
+  elseif arch == "riscv64" then
+    arch = "riscv64gc"
   end
   return arch.."-unknown-linux-"..abi
 end}
@@ -113,11 +132,11 @@ end}
 Provides:       bundled(%{name}-bootstrap) = %{bootstrap_rust}
 %else
 BuildRequires:  cargo >= %{bootstrap_cargo}
-%if 0%{?fedora} >= 27 || 0%{?rhel} > 7
-BuildRequires:  (%{name} >= %{bootstrap_rust} with %{name} <= %{version})
-%else
+%if 0%{?rhel} && 0%{?rhel} < 8
 BuildRequires:  %{name} >= %{bootstrap_rust}
 BuildConflicts: %{name} > %{version}
+%else
+BuildRequires:  (%{name} >= %{bootstrap_rust} with %{name} <= %{version})
 %endif
 %global local_rust_root %{_prefix}
 %endif
@@ -127,6 +146,8 @@ BuildRequires:  gcc
 BuildRequires:  gcc-c++
 BuildRequires:  ncurses-devel
 BuildRequires:  curl
+# explicit curl-devel to avoid httpd24-curl (rhbz1540167)
+BuildRequires:  curl-devel
 BuildRequires:  pkgconfig(libcurl)
 BuildRequires:  pkgconfig(liblzma)
 BuildRequires:  pkgconfig(openssl)
@@ -141,23 +162,15 @@ BuildRequires:  pkgconfig(libgit2) >= 1.0.0
 BuildRequires:  pkgconfig(libssh2) >= 1.6.0
 %endif
 
-%if 0%{?rhel}
-%if 0%{?rhel} <= 7
-%global python python2
-%else
-%global python /usr/libexec/platform-python
-%endif
-%else
 %global python python3
-%endif
 BuildRequires:  %{python}
 
 %if %with bundled_llvm
 BuildRequires:  cmake3 >= 3.4.3
-Provides:       bundled(llvm) = 9.0.1
+Provides:       bundled(llvm) = 10.0.1
 %else
 BuildRequires:  cmake >= 2.8.11
-%if 0%{?epel}
+%if 0%{?epel} == 7
 %global llvm llvm9.0
 %endif
 %if %defined llvm
@@ -203,14 +216,14 @@ Requires:       /usr/bin/cc
 
 # While we don't want to encourage dynamic linking to Rust shared libraries, as
 # there's no stable ABI, we still need the unallocated metadata (.rustc) to
-# support custom-derive plugins like #[proc_macro_derive(Foo)].  But eu-strip is
-# very eager by default, so we have to limit it to -g, only debugging symbols.
-%if 0%{?fedora} >= 27 || 0%{?rhel} > 7
-# Newer find-debuginfo.sh supports --keep-section, which is preferable. rhbz1465997
-%global _find_debuginfo_opts --keep-section .rustc
-%else
+# support custom-derive plugins like #[proc_macro_derive(Foo)].
+%if 0%{?rhel} && 0%{?rhel} < 8
+# eu-strip is very eager by default, so we have to limit it to -g, only debugging symbols.
 %global _find_debuginfo_opts -g
 %undefine _include_minidebuginfo
+%else
+# Newer find-debuginfo.sh supports --keep-section, which is preferable. rhbz1465997
+%global _find_debuginfo_opts --keep-section .rustc
 %endif
 
 # Use hardening ldflags.
@@ -262,11 +275,7 @@ programs.
 Summary:        LLDB pretty printers for Rust
 BuildArch:      noarch
 Requires:       lldb
-%if 0%{?fedora} >= 31 || 0%{?rhel} > 7
-Requires:       python3-lldb
-%else
-Requires:       python2-lldb
-%endif
+Requires:       %{python}-lldb
 Requires:       %{name}-debugger-common = %{version}-%{release}
 
 %description lldb
@@ -402,14 +411,25 @@ test -f '%{local_rust_root}/bin/rustc'
 
 %setup -q -n %{rustc_package}
 
-%patch1 -p1
+%patch1 -p1 -d src/tools/cargo
+%patch2 -p1
 
 %if %with disabled_libssh2
-%patch10 -p1
+%patch100 -p1
 %endif
 
-%if "%{python}" != "python2"
-sed -i.try-py3 -e '/try python2.7/i try %{python} "$@"' ./configure
+%if %without curl_http2
+%patch101 -p1
+rm -rf vendor/libnghttp2-sys/
+%endif
+
+%if 0%{?rhel} && 0%{?rhel} < 8
+%patch102 -p1 -b .no-pie
+%endif
+
+%if "%{python}" != "python3"
+# Use our preferred python first
+sed -i.try-python -e '/^try python3 /i try "%{python}" "$@"' ./configure
 %endif
 
 %if %without bundled_llvm
@@ -440,7 +460,7 @@ sed -i.lzma -e '/LZMA_API_STATIC/d' src/bootstrap/tool.rs
 # rename bundled license for packaging
 cp -a vendor/backtrace-sys/src/libbacktrace/LICENSE{,-libbacktrace}
 
-%if %{with bundled_llvm} && 0%{?epel}
+%if %{with bundled_llvm} && 0%{?epel} == 7
 mkdir -p cmake-bin
 ln -s /usr/bin/cmake3 cmake-bin/cmake
 %global cmake_path $PWD/cmake-bin
@@ -492,7 +512,7 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
 %ifarch %{arm} %{ix86} s390x
 # full debuginfo is exhausting memory; just do libstd for now
 # https://github.com/rust-lang/rust/issues/45854
-%if (0%{?fedora} && 0%{?fedora} < 27) || (0%{?rhel} && 0%{?rhel} <= 7)
+%if 0%{?rhel} && 0%{?rhel} < 8
 # Older rpmbuild didn't work with partial debuginfo coverage.
 %global debug_package %{nil}
 %define enable_debuginfo --debuginfo-level=0
@@ -510,6 +530,14 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
 %define codegen_units_std --set rust.codegen-units-std=1
 %endif
 
+# Some builders have relatively little memory for their CPU count.
+# At least 2GB per CPU is a good rule of thumb for building rustc.
+ncpus=$(/usr/bin/getconf _NPROCESSORS_ONLN)
+max_cpus=$(( ($(free -g | awk '/^Mem:/{print $2}') + 1) / 2 ))
+if [ "$max_cpus" -ge 1 -a "$max_cpus" -lt "$ncpus" ]; then
+  ncpus="$max_cpus"
+fi
+
 %configure --disable-option-checking \
   --libdir=%{common_libdir} \
   --build=%{rust_triple} --host=%{rust_triple} --target=%{rust_triple} \
@@ -521,12 +549,13 @@ export LIBSSH2_SYS_USE_PKG_CONFIG=1
   --disable-rpath \
   %{enable_debuginfo} \
   --enable-extended \
+  --tools=analysis,cargo,clippy,rls,rustfmt,src \
   --enable-vendor \
   --enable-verbose-tests \
   %{?codegen_units_std} \
   --release-channel=%{channel}
 
-%{python} ./x.py build
+%{python} ./x.py build -j "$ncpus" --stage 2
 %{python} ./x.py doc
 
 
@@ -628,7 +657,6 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 %dir %{rustlibdir}/%{rust_triple}
 %dir %{rustlibdir}/%{rust_triple}/lib
 %{rustlibdir}/%{rust_triple}/lib/*.so
-%exclude %{_bindir}/*miri
 
 
 %files std-static
@@ -641,7 +669,7 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 %files debugger-common
 %dir %{rustlibdir}
 %dir %{rustlibdir}/etc
-%{rustlibdir}/etc/debugger_*.py*
+%{rustlibdir}/etc/rust_*.py*
 
 
 %files gdb
@@ -720,6 +748,15 @@ rm -f %{buildroot}%{rustlibdir}/etc/lldb_*.py*
 
 
 %changelog
+* Wed Oct 14 2020 Josh Stone <jistone@redhat.com> - 1.46.0-1
+- Update to 1.46.0.
+
+* Tue Aug 04 2020 Josh Stone <jistone@redhat.com> - 1.45.2-1
+- Update to 1.45.2.
+
+* Thu Jul 16 2020 Josh Stone <jistone@redhat.com> - 1.45.0-1
+- Update to 1.45.0.
+
 * Tue Jul 14 2020 Josh Stone <jistone@redhat.com> - 1.44.1-1
 - Update to 1.44.1.
 
