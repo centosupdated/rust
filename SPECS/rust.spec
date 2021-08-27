@@ -10,10 +10,10 @@
 # e.g. 1.10.0 wants rustc: 1.9.0-2016-05-24
 # or nightly wants some beta-YYYY-MM-DD
 # Note that cargo matches the program version here, not its crate version.
-%global bootstrap_rust 1.52.0
-%global bootstrap_cargo 1.52.0
-%global bootstrap_channel 1.52.0
-%global bootstrap_date 2021-05-06
+%global bootstrap_rust 1.53.0
+%global bootstrap_cargo 1.53.0
+%global bootstrap_channel 1.53.0
+%global bootstrap_date 2021-06-17
 
 # Only the specified arches will use bootstrap binaries.
 #global bootstrap_arches %%{rust_arches}
@@ -21,7 +21,11 @@
 # Define a space-separated list of targets to ship rust-std-static-$triple for
 # cross-compilation. The packages are noarch, but they're not fully
 # reproducible between hosts, so only x86_64 actually builds it.
-%ifarch x86_64
+#ifarch x86_64
+# FIX: Except on RHEL8 modules, we can't filter a noarch package from shipping
+# on certain arches, namely s390x for its lack of lld. So we need to make it an
+# arch-specific package only for the supported arches.
+%ifnarch s390x
 %if 0%{?fedora} || 0%{?rhel} >= 8
 %global cross_targets wasm32-unknown-unknown
 %endif
@@ -62,7 +66,7 @@
 %endif
 
 Name:           rust
-Version:        1.53.0
+Version:        1.54.0
 Release:        2%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
@@ -292,7 +296,8 @@ written in Rust.
     local s = string.gsub([[
 %package std-static-{{triple}}
 Summary:        Standard library for Rust
-BuildArch:      noarch
+# FIX: we can't be noarch while excluding s390x for lack of lld
+# BuildArch:      noarch
 {{requires}}
 
 %description std-static-{{triple}}
@@ -611,6 +616,9 @@ for triple in %{cross_targets}; do
 done
 %endif
 
+# These are transient files used by x.py dist and install
+rm -rf ./build/dist/ ./build/tmp/
+
 # Make sure the shared libraries are in the proper libdir
 %if "%{_libdir}" != "%{common_libdir}"
 mkdir -p %{buildroot}%{_libdir}
@@ -682,8 +690,13 @@ rm -f %{buildroot}%{rustlibdir}/%{rust_triple}/bin/rust-ll*
 export %{rust_env}
 
 # The results are not stable on koji, so mask errors and just log it.
+# Some of the larger test artifacts are manually cleaned to save space.
 %{python} ./x.py test --no-fail-fast --stage 2 || :
+rm -rf "./build/%{rust_triple}/test/"
+
 %{python} ./x.py test --no-fail-fast --stage 2 cargo || :
+rm -rf "./build/%{rust_triple}/stage2-tools/%{rust_triple}/cit/"
+
 %{python} ./x.py test --no-fail-fast --stage 2 clippy || :
 %{python} ./x.py test --no-fail-fast --stage 2 rls || :
 %{python} ./x.py test --no-fail-fast --stage 2 rustfmt || :
@@ -816,6 +829,12 @@ end}
 
 
 %changelog
+* Tue Aug 17 2021 Josh Stone <jistone@redhat.com> - 1.54.0-2
+- Make std-static-wasm* arch-specific to avoid s390x.
+
+* Thu Jul 29 2021 Josh Stone <jistone@redhat.com> - 1.54.0-1
+- Update to 1.54.0.
+
 * Tue Jul 20 2021 Josh Stone <jistone@redhat.com> - 1.53.0-2
 - Use llvm-ranlib to fix wasm archives.
 
