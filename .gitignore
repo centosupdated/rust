@@ -1,0 +1,3 @@
+SOURCES/openssl-0.10.35.crate
+SOURCES/openssl-sys-0.9.65.crate
+SOURCES/rustc-1.54.0-src.tar.xz
