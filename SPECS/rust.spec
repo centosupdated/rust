@@ -67,7 +67,7 @@
 
 Name:           rust
 Version:        1.54.0
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        The Rust Programming Language
 License:        (ASL 2.0 or MIT) and (BSD and MIT)
 # ^ written as: (rust itself) and (bundled libraries)
@@ -87,6 +87,9 @@ Patch1:         0001-Revert-Auto-merge-of-79547.patch
 
 # By default, rust tries to use "rust-lld" as a linker for WebAssembly.
 Patch2:         0001-Use-lld-provided-by-system-for-wasm.patch
+
+# Lint against RTL unicode codepoints in literals and comments
+Patch3:         rustc-1.54.0-unicode-control-codepoints.patch
 
 ### RHEL-specific patches below ###
 
@@ -467,6 +470,7 @@ test -f '%{local_rust_root}/bin/rustc'
 
 %patch1 -p1
 %patch2 -p1
+%patch3 -p1
 
 %if %with disabled_libssh2
 %patch100 -p1
@@ -829,6 +833,9 @@ end}
 
 
 %changelog
+* Wed Oct 27 2021 Josh Stone <jistone@redhat.com> - 1.54.0-3
+- Lint against Unicode control codepoints.
+
 * Tue Aug 17 2021 Josh Stone <jistone@redhat.com> - 1.54.0-2
 - Make std-static-wasm* arch-specific to avoid s390x.
 
