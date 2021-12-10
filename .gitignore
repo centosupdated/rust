@@ -1,1 +1,2 @@
-SOURCES/rustc-1.54.0-src.tar.xz
+SOURCES/rustc-1.56.1-src.tar.xz
+SOURCES/wasi-libc-ad5133410f66b93a2381db5b542aad5e0964db96.tar.gz
